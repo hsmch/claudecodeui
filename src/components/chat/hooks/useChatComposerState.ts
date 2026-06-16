@@ -211,6 +211,11 @@ export function useChatComposerState({
     ((event: FormEvent<HTMLFormElement> | MouseEvent | TouchEvent | KeyboardEvent<HTMLTextAreaElement>) => Promise<void>) | null
   >(null);
   const inputValueRef = useRef(input);
+  // Tracks IME composition so the conversion-confirming Enter (and other keys)
+  // are not treated as a submit/selection. Needed because some browsers
+  // (notably Safari) fire `compositionend` *before* the trailing `keydown`,
+  // leaving `event.isComposing` already false on that Enter.
+  const isComposingRef = useRef(false);
   const selectedProjectId = selectedProject?.projectId;
 
   const handleBuiltInCommand = useCallback(
@@ -866,8 +871,34 @@ export function useChatComposerState({
     [handleCommandInputChange, resetCommandMenuState, setCursorPosition],
   );
 
+  const handleCompositionStart = useCallback(() => {
+    isComposingRef.current = true;
+  }, []);
+
+  const handleCompositionEnd = useCallback(() => {
+    // Defer clearing so a trailing Enter `keydown` that arrives right after
+    // `compositionend` (Safari ordering) is still seen as part of the
+    // composition and does not submit.
+    requestAnimationFrame(() => {
+      isComposingRef.current = false;
+    });
+  }, []);
+
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      // While an IME composition is active, Enter confirms the conversion and
+      // must never trigger submit/command/file selection. Check every available
+      // signal: `isComposing` (most browsers), `keyCode === 229` (IME-handled
+      // key), and our ref (covers browsers that end composition before keydown).
+      if (
+        event.key === 'Enter' &&
+        (event.nativeEvent.isComposing ||
+          event.nativeEvent.keyCode === 229 ||
+          isComposingRef.current)
+      ) {
+        return;
+      }
+
       if (handleCommandMenuKeyDown(event)) {
         return;
       }
@@ -883,10 +914,6 @@ export function useChatComposerState({
       }
 
       if (event.key === 'Enter') {
-        if (event.nativeEvent.isComposing) {
-          return;
-        }
-
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey) {
           event.preventDefault();
           handleSubmit(event);
@@ -1052,6 +1079,8 @@ export function useChatComposerState({
     handleSubmit,
     handleInputChange,
     handleKeyDown,
+    handleCompositionStart,
+    handleCompositionEnd,
     handlePaste,
     handleTextareaClick,
     handleTextareaInput,

@@ -92,6 +92,8 @@ interface ChatComposerProps {
   onInputChange: (event: ChangeEvent<HTMLTextAreaElement>) => void;
   onTextareaClick: (event: MouseEvent<HTMLTextAreaElement>) => void;
   onTextareaKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  onTextareaCompositionStart: () => void;
+  onTextareaCompositionEnd: () => void;
   onTextareaPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
   onTextareaScrollSync: (target: HTMLTextAreaElement) => void;
   onTextareaInput: (event: FormEvent<HTMLTextAreaElement>) => void;
@@ -146,6 +148,8 @@ export default function ChatComposer({
   onInputChange,
   onTextareaClick,
   onTextareaKeyDown,
+  onTextareaCompositionStart,
+  onTextareaCompositionEnd,
   onTextareaPaste,
   onTextareaScrollSync,
   onTextareaInput,
@@ -297,6 +301,8 @@ export default function ChatComposer({
               onChange={onInputChange}
               onClick={onTextareaClick}
               onKeyDown={onTextareaKeyDown}
+              onCompositionStart={onTextareaCompositionStart}
+              onCompositionEnd={onTextareaCompositionEnd}
               onPaste={onTextareaPaste}
               onScroll={(event) => onTextareaScrollSync(event.target as HTMLTextAreaElement)}
               onFocus={() => onInputFocusChange?.(true)}
