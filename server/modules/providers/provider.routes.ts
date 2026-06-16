@@ -463,6 +463,17 @@ router.get(
   }),
 );
 
+// Resolve a session's owning project from the sessionId alone. Used by deep-links
+// (e.g. an embedded /session/:id) that don't carry the project, so the UI can
+// select the right project even when the session isn't in the paginated sidebar.
+router.get(
+  '/sessions/:sessionId/location',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    res.json(sessionsService.getSessionLocation(sessionId));
+  }),
+);
+
 router.get('/search/sessions', asyncHandler(async (req: Request, res: Response) => {
   const query = parseSessionSearchQuery(req.query.q);
   const limit = parseSessionSearchLimit(req.query.limit);

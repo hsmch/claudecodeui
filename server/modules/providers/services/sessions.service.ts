@@ -115,6 +115,37 @@ export const sessionsService = {
   },
 
   /**
+   * Resolves which project a persisted session belongs to, from the sessionId
+   * alone. Lets a deep-link that only carries the sessionId (e.g. an embedded
+   * /session/:id) select the owning project even when the session is not part
+   * of the paginated sidebar payload.
+   */
+  getSessionLocation(sessionId: string): {
+    sessionId: string;
+    provider: LLMProvider;
+    projectId: string | null;
+    projectPath: string | null;
+  } {
+    const session = sessionsDb.getSessionById(sessionId);
+    if (!session) {
+      throw new AppError(`Session "${sessionId}" was not found.`, {
+        code: 'SESSION_NOT_FOUND',
+        statusCode: 404,
+      });
+    }
+
+    const projectPath = session.project_path?.trim() ? session.project_path : null;
+    const project = projectPath ? projectsDb.getProjectPath(projectPath) : null;
+
+    return {
+      sessionId: session.session_id,
+      provider: session.provider as LLMProvider,
+      projectId: project?.project_id ?? null,
+      projectPath,
+    };
+  },
+
+  /**
    * Returns archived sessions with enough project metadata for the sidebar to
    * group, filter, open, and restore them without a per-row follow-up query.
    */

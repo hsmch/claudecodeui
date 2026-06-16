@@ -614,6 +614,74 @@ export function useProjectsState({
     });
   }, [sessionId, projects, selectedProject, selectedSession?.id, selectedSession?.__provider]);
 
+  // When the URL carries a sessionId that is not present in any loaded project's
+  // (paginated) session list, the scan above cannot pick the owning project, so
+  // selectedProject stays null and history never loads (common for deep-links
+  // like an embedded /session/:id into an older session). Resolve the project
+  // from the backend (sessionId -> projectPath) and select it; the effect above
+  // then creates the placeholder session and the chat loads history by sessionId.
+  const resolvedLocationSessionRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sessionId || projects.length === 0) {
+      return;
+    }
+
+    const sessionInProjects = projects.some((project) =>
+      [
+        project.sessions,
+        project.cursorSessions,
+        project.codexSessions,
+        project.geminiSessions,
+        project.opencodeSessions,
+      ].some((list) => list?.some((session) => session.id === sessionId)),
+    );
+    // The scan-based effect above already handles a session present in the payload.
+    if (sessionInProjects) {
+      return;
+    }
+    // Already resolved to a project + placeholder session for this sessionId.
+    if (selectedProject && selectedSession?.id === sessionId) {
+      return;
+    }
+    // Only attempt the backend lookup once per sessionId to avoid refetch loops.
+    if (resolvedLocationSessionRef.current === sessionId) {
+      return;
+    }
+    resolvedLocationSessionRef.current = sessionId;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await api.sessionLocation(sessionId);
+        if (cancelled || !response.ok) {
+          return;
+        }
+        const location = (await response.json()) as {
+          projectId?: string | null;
+          projectPath?: string | null;
+        } | null;
+        if (cancelled || !location) {
+          return;
+        }
+        const match = projects.find(
+          (project) =>
+            (location.projectId && project.projectId === location.projectId) ||
+            (location.projectPath &&
+              (project.fullPath === location.projectPath || project.path === location.projectPath)),
+        );
+        if (match && match.projectId !== selectedProject?.projectId) {
+          setSelectedProject(match);
+        }
+      } catch {
+        // Ignore — the deep-link just falls back to the empty state.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, projects, selectedProject, selectedSession?.id]);
+
   const handleProjectSelect = useCallback(
     (project: Project) => {
       setSelectedProject(project);
