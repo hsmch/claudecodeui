@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ChangeEvent,
   ClipboardEvent,
+  CompositionEvent,
   Dispatch,
   FormEvent,
   KeyboardEvent,
@@ -142,6 +143,13 @@ const createFakeSubmitEvent = () => {
   return { preventDefault: () => undefined } as unknown as FormEvent<HTMLFormElement>;
 };
 
+// How long after `compositionend` an Enter keydown is still treated as the
+// conversion-confirming key rather than a submit. The confirming Enter is
+// dispatched in the same task as `compositionend` (sub-millisecond apart), so
+// a small window covers the Safari ordering case while staying far below the
+// gap between two deliberate human key presses.
+const COMPOSITION_CONFIRM_GRACE_MS = 50;
+
 const getNotificationSessionSummary = (
   selectedSession: ProjectSession | null,
   fallbackInput: string,
@@ -211,11 +219,14 @@ export function useChatComposerState({
     ((event: FormEvent<HTMLFormElement> | MouseEvent | TouchEvent | KeyboardEvent<HTMLTextAreaElement>) => Promise<void>) | null
   >(null);
   const inputValueRef = useRef(input);
-  // Tracks IME composition so the conversion-confirming Enter (and other keys)
-  // are not treated as a submit/selection. Needed because some browsers
-  // (notably Safari) fire `compositionend` *before* the trailing `keydown`,
-  // leaving `event.isComposing` already false on that Enter.
-  const isComposingRef = useRef(false);
+  // Timestamp of the last `compositionend`. Some browsers (notably older
+  // Safari) dispatch `compositionend` *before* the trailing Enter `keydown`,
+  // so `event.isComposing` is already false on that confirming Enter. We treat
+  // an Enter that lands within a short grace window after composition ended as
+  // a conversion confirmation rather than a submit. A timestamp can never get
+  // "stuck" the way a boolean flag can if `compositionend` is never delivered
+  // (e.g. the textarea unmounts mid-composition) — it simply expires.
+  const compositionEndedAtRef = useRef(0);
   const selectedProjectId = selectedProject?.projectId;
 
   const handleBuiltInCommand = useCallback(
@@ -871,30 +882,23 @@ export function useChatComposerState({
     [handleCommandInputChange, resetCommandMenuState, setCursorPosition],
   );
 
-  const handleCompositionStart = useCallback(() => {
-    isComposingRef.current = true;
-  }, []);
-
-  const handleCompositionEnd = useCallback(() => {
-    // Defer clearing so a trailing Enter `keydown` that arrives right after
-    // `compositionend` (Safari ordering) is still seen as part of the
-    // composition and does not submit.
-    requestAnimationFrame(() => {
-      isComposingRef.current = false;
-    });
+  const handleCompositionEnd = useCallback((event: CompositionEvent<HTMLTextAreaElement>) => {
+    compositionEndedAtRef.current = event.timeStamp;
   }, []);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      // While an IME composition is active, Enter confirms the conversion and
-      // must never trigger submit/command/file selection. Check every available
-      // signal: `isComposing` (most browsers), `keyCode === 229` (IME-handled
-      // key), and our ref (covers browsers that end composition before keydown).
+      // While an IME composition is active (or just confirmed), Enter commits the
+      // conversion and must never trigger submit/command/file selection. Cover
+      // every ordering: `isComposing` (composition still active on this keydown),
+      // `keyCode === 229` (key consumed by the IME), and a short grace window
+      // after `compositionend` (browsers that end composition before the Enter
+      // keydown, leaving `isComposing` already false).
       if (
         event.key === 'Enter' &&
         (event.nativeEvent.isComposing ||
           event.nativeEvent.keyCode === 229 ||
-          isComposingRef.current)
+          event.timeStamp - compositionEndedAtRef.current < COMPOSITION_CONFIRM_GRACE_MS)
       ) {
         return;
       }
@@ -1079,7 +1083,6 @@ export function useChatComposerState({
     handleSubmit,
     handleInputChange,
     handleKeyDown,
-    handleCompositionStart,
     handleCompositionEnd,
     handlePaste,
     handleTextareaClick,

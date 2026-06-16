@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type {
   ChangeEvent,
   ClipboardEvent,
+  CompositionEvent,
   FormEvent,
   KeyboardEvent,
   MouseEvent,
@@ -92,8 +93,7 @@ interface ChatComposerProps {
   onInputChange: (event: ChangeEvent<HTMLTextAreaElement>) => void;
   onTextareaClick: (event: MouseEvent<HTMLTextAreaElement>) => void;
   onTextareaKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
-  onTextareaCompositionStart: () => void;
-  onTextareaCompositionEnd: () => void;
+  onTextareaCompositionEnd: (event: CompositionEvent<HTMLTextAreaElement>) => void;
   onTextareaPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
   onTextareaScrollSync: (target: HTMLTextAreaElement) => void;
   onTextareaInput: (event: FormEvent<HTMLTextAreaElement>) => void;
@@ -148,7 +148,6 @@ export default function ChatComposer({
   onInputChange,
   onTextareaClick,
   onTextareaKeyDown,
-  onTextareaCompositionStart,
   onTextareaCompositionEnd,
   onTextareaPaste,
   onTextareaScrollSync,
@@ -301,7 +300,6 @@ export default function ChatComposer({
               onChange={onInputChange}
               onClick={onTextareaClick}
               onKeyDown={onTextareaKeyDown}
-              onCompositionStart={onTextareaCompositionStart}
               onCompositionEnd={onTextareaCompositionEnd}
               onPaste={onTextareaPaste}
               onScroll={(event) => onTextareaScrollSync(event.target as HTMLTextAreaElement)}
