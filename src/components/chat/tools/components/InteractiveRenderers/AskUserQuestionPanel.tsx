@@ -2,6 +2,12 @@ import React, { useState, useCallback, useRef, useEffect } from 'react';
 import type { PermissionPanelProps } from '../../configs/permissionPanelRegistry';
 import type { Question } from '../../../types/types';
 
+// How long after `compositionend` an Enter keydown is still treated as the IME
+// conversion-confirming key rather than an advance/submit. Mirrors the chat
+// composer guard: some browsers (older Safari) fire `compositionend` before the
+// trailing Enter keydown, leaving `event.isComposing` already false on it.
+const COMPOSITION_CONFIRM_GRACE_MS = 50;
+
 export const AskUserQuestionPanel: React.FC<PermissionPanelProps> = ({
   request,
   onDecision,
@@ -17,6 +23,9 @@ export const AskUserQuestionPanel: React.FC<PermissionPanelProps> = ({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const otherInputRef = useRef<HTMLInputElement>(null);
+  // Timestamp of the last `compositionend` on the "Other" input, so the
+  // conversion-confirming Enter is not treated as advance/submit.
+  const compositionEndedAtRef = useRef(0);
 
   useEffect(() => {
     requestAnimationFrame(() => setMounted(true));
@@ -311,13 +320,24 @@ export const AskUserQuestionPanel: React.FC<PermissionPanelProps> = ({
                     value={otherTexts.get(currentStep) || ''}
                     onChange={(e) => setOtherText(currentStep, e.target.value)}
                     onKeyDown={(e) => {
+                      // Prevent the container keydown handler from firing.
+                      e.stopPropagation();
                       if (e.key === 'Enter') {
+                        // Ignore the Enter that confirms an IME conversion.
+                        if (
+                          e.nativeEvent.isComposing ||
+                          e.nativeEvent.keyCode === 229 ||
+                          e.timeStamp - compositionEndedAtRef.current < COMPOSITION_CONFIRM_GRACE_MS
+                        ) {
+                          return;
+                        }
                         e.preventDefault();
                         if (isLast) handleSubmit();
                         else setCurrentStep(s => s + 1);
                       }
-                      // Prevent container keydown from firing
-                      e.stopPropagation();
+                    }}
+                    onCompositionEnd={(e) => {
+                      compositionEndedAtRef.current = e.timeStamp;
                     }}
                     placeholder="Type your answer..."
                     className="w-full rounded-lg border-0 bg-gray-50 px-3 py-1.5 text-[13px] text-gray-900 outline-none ring-1 ring-gray-200 transition-shadow duration-200 placeholder:text-gray-400 focus:ring-2 focus:ring-blue-400 dark:bg-gray-900/60 dark:text-gray-100 dark:ring-gray-700 dark:placeholder:text-gray-600 dark:focus:ring-blue-500"
